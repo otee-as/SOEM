@@ -28,6 +28,12 @@ extern "C" {
 #endif
 
 #include <pthread.h>
+#include <sys/time.h>
+
+#define ec_timet            struct timespec
+
+#define osal_mutext         pthread_mutex_t
+
 #define OSAL_THREAD_HANDLE  pthread_t *
 #define OSAL_THREAD_FUNC    void
 #define OSAL_THREAD_FUNC_RT void

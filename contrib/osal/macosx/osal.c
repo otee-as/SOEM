@@ -22,74 +22,62 @@ int osal_usleep(uint32 usec)
    return nanosleep(&ts, NULL);
 }
 
-int osal_gettimeofday(struct timeval *tv, struct timezone *tz)
+void osal_get_monotonic_time(ec_timet *ts)
 {
-   struct timespec ts;
-   int return_value;
-   (void)tz; /* Not used */
-
    /* Use clock_gettime to prevent possible live-lock.
     * Gettimeofday uses CLOCK_REALTIME that can get NTP timeadjust.
     * If this function preempts timeadjust and it uses vpage it live-locks.
     * Also when using XENOMAI, only clock_gettime is RT safe */
-   return_value = clock_gettime(CLOCK_MONOTONIC, &ts);
-   tv->tv_sec = ts.tv_sec;
-   tv->tv_usec = ts.tv_nsec / 1000;
-   return return_value;
+   clock_gettime(CLOCK_MONOTONIC, ts);
 }
 
 ec_timet osal_current_time(void)
 {
-   struct timeval current_time;
-   ec_timet return_value;
-
-   osal_gettimeofday(&current_time, 0);
-   return_value.sec = current_time.tv_sec;
-   return_value.usec = current_time.tv_usec;
-   return return_value;
+   struct timespec ts;
+   clock_gettime(CLOCK_REALTIME, &ts);
+   return ts;
 }
 
 void osal_time_diff(ec_timet *start, ec_timet *end, ec_timet *diff)
 {
-   if (end->usec < start->usec)
+   if (end->tv_nsec < start->tv_nsec)
    {
-      diff->sec = end->sec - start->sec - 1;
-      diff->usec = end->usec + 1000000 - start->usec;
+      diff->tv_sec = end->tv_sec - start->tv_sec - 1;
+      diff->tv_nsec = end->tv_nsec + 1000000000 - start->tv_nsec;
    }
    else
    {
-      diff->sec = end->sec - start->sec;
-      diff->usec = end->usec - start->usec;
+      diff->tv_sec = end->tv_sec - start->tv_sec;
+      diff->tv_nsec = end->tv_nsec - start->tv_nsec;
    }
 }
 
 void osal_timer_start(osal_timert *self, uint32 timeout_usec)
 {
-   struct timeval start_time;
-   struct timeval timeout;
-   struct timeval stop_time;
-
-   osal_gettimeofday(&start_time, 0);
-   timeout.tv_sec = timeout_usec / USECS_PER_SEC;
-   timeout.tv_usec = timeout_usec % USECS_PER_SEC;
-   timeradd(&start_time, &timeout, &stop_time);
-
-   self->stop_time.sec = stop_time.tv_sec;
-   self->stop_time.usec = stop_time.tv_usec;
+   struct timespec start_time;
+   osal_get_monotonic_time(&start_time);
+   
+   uint64_t timeout_nsec = (uint64_t)timeout_usec * 1000;
+   self->stop_time.tv_sec = start_time.tv_sec + (timeout_nsec / 1000000000);
+   self->stop_time.tv_nsec = start_time.tv_nsec + (timeout_nsec % 1000000000);
+   
+   if (self->stop_time.tv_nsec >= 1000000000)
+   {
+      self->stop_time.tv_sec++;
+      self->stop_time.tv_nsec -= 1000000000;
+   }
 }
 
 boolean osal_timer_is_expired(osal_timert *self)
 {
-   struct timeval current_time;
-   struct timeval stop_time;
-   int is_not_yet_expired;
-
-   osal_gettimeofday(&current_time, 0);
-   stop_time.tv_sec = self->stop_time.sec;
-   stop_time.tv_usec = self->stop_time.usec;
-   is_not_yet_expired = timercmp(&current_time, &stop_time, <);
-
-   return is_not_yet_expired == FALSE;
+   struct timespec current_time;
+   osal_get_monotonic_time(&current_time);
+   
+   if (current_time.tv_sec < self->stop_time.tv_sec)
+      return FALSE;
+   if (current_time.tv_sec > self->stop_time.tv_sec)
+      return TRUE;
+   return current_time.tv_nsec >= self->stop_time.tv_nsec;
 }
 
 void *osal_malloc(size_t size)
