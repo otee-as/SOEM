@@ -5,3 +5,6 @@ install
 /doc/html
 tags
 .vscode
+
+# Generated headers
+include/soem/ec_options.h
